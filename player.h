@@ -620,6 +620,7 @@ int64_t monotonic_timestamp(uint32_t timestamp,
 double suggested_volume(rtsp_conn_info *conn); // volume suggested for the connection
 
 const char *get_ssrc_name(ssrc_t ssrc);
+uint32_t get_ssrc_rate(ssrc_t ssrc);
 size_t get_ssrc_block_length(ssrc_t ssrc);
 
 const char *get_category_string(airplay_stream_c cat);

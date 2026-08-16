@@ -1454,8 +1454,11 @@ void handle_setrateanchori(rtsp_conn_info *conn, rtsp_message *req, rtsp_message
       uint32_t anchorRTPTime = rtpTime;
 
       int32_t added_latency = (int32_t)(config.audio_backend_latency_offset * conn->input_rate);
-      // debug(1,"anchorRTPTime: %" PRIu32 ", added latency: %" PRId32 ".", anchorRTPTime,
-      // added_latency);
+      debug(2,
+            "Connection %d: buffered latency offset %.6f seconds at %u FPS is %" PRId32
+            " frames; raw anchor %" PRIu32 ", adjusted anchor %" PRIu32 ".",
+            conn->connection_number, config.audio_backend_latency_offset, conn->input_rate,
+            added_latency, anchorRTPTime, anchorRTPTime - added_latency);
       set_ptp_anchor_info(conn, conn->networkTimeTimelineID, anchorRTPTime - added_latency,
                           anchorTimeNanoseconds);
     }
@@ -2917,6 +2920,38 @@ void handle_setup_2(rtsp_conn_info *conn, rtsp_message *req, rtsp_message *resp)
           // seems to be only the initial format -- it seems as if it can change dynamically
         } else {
           debug(1, "No audio format (audioFormat) property found in setup.");
+        }
+
+        // Buffered AirPlay 2 SETRATEANCHORI messages can arrive before the first encoded audio
+        // block. The latency offset is converted from seconds to frames in that handler, so set
+        // the initial input rate now from audioFormatIndex instead of leaving it at zero or at a
+        // stale rate from the player setup. The packet SSRC remains authoritative and may update
+        // the rate later if the stream format changes dynamically.
+        item = plist_dict_get_item(stream0, "audioFormatIndex");
+        if (item != NULL) {
+          uint64_t audio_format_index = 0;
+          plist_get_uint_val(item, &audio_format_index);
+          if (audio_format_index <= 0xff) {
+            ssrc_t initial_ssrc = (ssrc_t)(audio_format_index << 24);
+            uint32_t initial_input_rate = get_ssrc_rate(initial_ssrc);
+            if (initial_input_rate != 0) {
+              conn->input_rate = initial_input_rate;
+              debug(2,
+                    "Connection %d: set initial buffered input rate to %u from "
+                    "audioFormatIndex %" PRIu64 " (%s).",
+                    conn->connection_number, conn->input_rate, audio_format_index,
+                    get_ssrc_name(initial_ssrc));
+            } else {
+              debug(1, "Connection %d: unrecognised buffered audioFormatIndex %" PRIu64 ".",
+                    conn->connection_number, audio_format_index);
+            }
+          } else {
+            debug(1, "Connection %d: invalid buffered audioFormatIndex %" PRIu64 ".",
+                  conn->connection_number, audio_format_index);
+          }
+        } else {
+          debug(1, "Connection %d: no audioFormatIndex found in buffered SETUP.",
+                conn->connection_number);
         }
 
         // bind a new TCP port and get a socket
